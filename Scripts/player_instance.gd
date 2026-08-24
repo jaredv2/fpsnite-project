@@ -41,6 +41,12 @@ const SLIDE_DECEL := 7.0        # linear decay: 11 -> 5.5 in ~0.8s
 const SLIDE_MIN_SPEED := 5.5    # below this the slide ends (crouch crawl)
 const SLIDE_TRIGGER_SPEED := 5.0  # minimum speed for a crouch press to kick
 
+## Sprint jump: extra vertical velocity when jumping while sprinting.
+const SPRINT_JUMP_MULT := 1.35
+
+## Slide eye height is lower than normal crouch for stronger feedback.
+const SLIDE_EYE := 0.45
+
 @onready var replicator: FusionServerReplicator = $FusionServerReplicator
 @onready var mesh_pivot: Node3D = $MeshPivot
 @onready var camera_3d: Camera3D = $CameraPivot/Camera3D
@@ -72,6 +78,7 @@ var _sprint_locked := false
 ## packed into the input payload so the sim (and remote bodies) agree.
 var _crouch_toggled := false
 var _prev_crouch_pressed := false
+var _was_sliding := false
 
 ## HUD state, driven on the main thread, read by player_hud.
 var stamina := 100.0
@@ -111,6 +118,12 @@ func _physics_process(delta: float) -> void:
 		sprint_active = _can_sprint()
 		sliding = crouching and is_on_floor() and \
 			Vector2(velocity.x, velocity.z).length() > SLIDE_MIN_SPEED
+		# Auto-uncrouch when slide naturally ends
+		if _was_sliding and not sliding and crouching:
+			_crouch_toggled = false
+			crouching = false
+			sliding = false
+		_was_sliding = sliding
 		# Free Build: infinite sprint - the bar never drains.
 		if GameModes.is_build(Settings.pending_mode):
 			stamina = 100.0
@@ -240,7 +253,10 @@ func _on_process_input(tick: int, delta_time: float, payload: PackedByteArray, i
 	if not is_on_floor():
 		velocity.y -= JUMP_GRAVITY * delta_time
 	elif jump_press:
-		velocity.y = jump_velocity
+		var jv := jump_velocity
+		if sprinting:
+			jv *= SPRINT_JUMP_MULT
+		velocity.y = jv
 
 	if slide_boost:
 		var slide_dir := wish_dir
@@ -320,8 +336,13 @@ func _update_crouch(delta: float) -> void:
 		var target_h := CROUCH_HEIGHT if crouching else STAND_HEIGHT
 		shape.height = lerpf(shape.height, target_h, delta * CROUCH_LERP_SPEED)
 		collision_shape.position.y = -1.0 + shape.height / 2.0
+	var target_eye := STAND_EYE
+	if sliding:
+		target_eye = SLIDE_EYE
+	elif crouching:
+		target_eye = CROUCH_EYE
 	camera_pivot.position.y = lerpf(camera_pivot.position.y,
-		CROUCH_EYE if crouching else STAND_EYE, delta * CROUCH_LERP_SPEED)
+		target_eye, delta * CROUCH_LERP_SPEED)
 	body_hitbox.scale.y = lerpf(body_hitbox.scale.y, 0.6 / 1.4, delta * CROUCH_LERP_SPEED)
 	body_hitbox.position.y = lerpf(body_hitbox.position.y, -0.7, delta * CROUCH_LERP_SPEED)
 	head_hitbox.scale.y = lerpf(head_hitbox.scale.y, 0.25 / 0.454, delta * CROUCH_LERP_SPEED)

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ba8taod0uui3o"
-path="res://.godot/imported/fps_tps Map by theking1322 - wna54gOjL7.glb-010124036617f5eee675735215f05dc2.scn"
+uid="uid://0ktujqssd15x"
+path="res://.godot/imported/map1.glb-26372aabaac5fdbb27f567b52e453e6b.scn"
 
 [deps]
 
-source_file="res://Assets/Environment/fps_tps Map by theking1322 - wna54gOjL7.glb"
-dest_files=["res://.godot/imported/fps_tps Map by theking1322 - wna54gOjL7.glb-010124036617f5eee675735215f05dc2.scn"]
+source_file="res://Assets/Environment/map1.glb"
+dest_files=["res://.godot/imported/map1.glb-26372aabaac5fdbb27f567b52e453e6b.scn"]
 
 [params]
 

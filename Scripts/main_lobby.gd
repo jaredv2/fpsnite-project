@@ -30,6 +30,10 @@ var _countdown_left := 0
 ## Bumped on every show/hide so a delayed hide can't kill an overlay that a
 ## newer transition re-showed.
 var _overlay_token := 0
+## Rejoin retry: non-master who left a locked match via pause menu.
+var _rejoining := false
+## Ready lock: after a join, ready is locked until the room is full.
+var _lock_ready := false
 
 func _log(msg: String) -> void:
 	print("[NET] main_lobby: " + msg)
@@ -46,14 +50,7 @@ func _ready() -> void:
 		_selected_mode = Settings.last_mode
 		_log("restored last mode '%s'" % _selected_mode)
 	_collect_podiums()
-	# The settings round trip reloads this scene: reapply the party-intent
-	# snapshot (taken on unload) so the menu looks exactly like it did before
-	# entering settings - a solo party host keeps the Leave/code look instead
-	# of falling back to Create/Join.
 	var hud := get_tree().get_first_node_in_group("lobby_hud")
-	if hud:
-		hud.set_party_intent(Settings.return_menu_party)
-	Settings.return_menu_party = false
 	_show_local_preview()
 	Fusion.register_broadcast_receiver(self)
 	Network.connected_to_photon.connect(_on_connected_to_photon)
@@ -67,9 +64,16 @@ func _ready() -> void:
 		Network.player_name, _podium_previews.size(), _selected_mode])
 	_show_loading_overlay(true)
 	if Fusion.is_in_room():
-		# The illusion lobby room already exists (autoload created it): the
-		# load is done, hide the overlay right away.
+		# The illusion lobby room already exists (still in the same Photon room,
+		# e.g. returning from a match or already in lobby). Reopen if host was
+		# in a locked game so newcomers can rejoin.
+		_try_reopen_room()
 		_hide_loading_overlay()
+		# Clear any stale rejoin intent (host returning, or already in room)
+		if Settings.rejoin_code != "":
+			Settings.rejoin_code = ""
+		Network.stop_rejoin()
+		_rejoining = false
 		# No room_joined event will follow (already connected): sync the party
 		# buttons, podiums and code box immediately.
 		_refresh_podiums()
@@ -77,7 +81,27 @@ func _ready() -> void:
 			hud.show_party_code(Network.room_code())
 		elif hud:
 			hud.hide_code_box()
-	Network.connect_to_photon()
+		if hud:
+			hud.clear_rejoining()
+			hud.set_mode_text(_selected_mode, _player_count())
+		_refresh_ready_state()
+	elif Settings.rejoin_code != "":
+		# Non-master returning from a locked match: retry joining host room forever
+		var code := Settings.rejoin_code
+		Settings.rejoin_code = ""
+		_rejoining = true
+		_log("rejoin intent: retrying join for '%s'" % code)
+		if hud:
+			hud.set_party_intent(true)
+			hud.set_rejoining(code)
+			hud.set_mode_text(_selected_mode, _player_count())
+		Network.start_rejoin(code)
+		# Keep overlay visible with custom message until rejoin succeeds
+		var overlay := get_tree().get_first_node_in_group("loading_overlay")
+		if overlay:
+			overlay.show_loading("WAITING FOR HOST TO RETURN...")
+	else:
+		Network.connect_to_photon()
 
 func _exit_tree() -> void:
 	Fusion.unregister_broadcast_receiver(self)
@@ -208,6 +232,23 @@ func join_game(code: String) -> void:
 ## We then immediately create a fresh hidden room - the illusion of having
 ## left, while the lobby stays a room.
 func leave_party() -> void:
+	# Cancel rejoin retry if in connecting state (not yet in a room)
+	if _rejoining or Network.is_rejoining():
+		_log("leave_party: cancelling rejoin retry")
+		_rejoining = false
+		Network.stop_rejoin()
+		Settings.rejoin_code = ""
+		var hud2 := get_tree().get_first_node_in_group("lobby_hud")
+		if hud2:
+			hud2.clear_rejoining()
+			hud2.set_party_intent(false)
+			hud2.hide_code_box()
+		_hide_loading_overlay()
+		_show_loading_overlay()
+		var fresh := Network.random_code()
+		_log("creating fresh hidden room '%s' after cancel" % fresh)
+		Network.create_room(fresh)
+		return
 	if not Fusion.is_in_room():
 		_log("leave_party: not in a room")
 		return
@@ -245,6 +286,9 @@ func set_mode(mode_id: String) -> void:
 	_refresh_ready_state()
 
 func _on_connection_failed(reason: String) -> void:
+	if _rejoining or Network.is_rejoining():
+		_log("connection failed during rejoin (retrying): %s" % reason)
+		return
 	_leave_pending = false
 	_log("connection failed: %s" % reason)
 	_hide_loading_overlay()
@@ -257,7 +301,17 @@ func _on_connection_failed(reason: String) -> void:
 func _on_room_joined() -> void:
 	_leave_pending = false
 	_in_room = true
+	# Rejoin succeeded
+	if _rejoining or Network.is_rejoining():
+		_log("rejoin succeeded for '%s'" % Network.room_code())
+		_rejoining = false
+		Network.stop_rejoin()
+		Settings.rejoin_code = ""
+		var hud_r := get_tree().get_first_node_in_group("lobby_hud")
+		if hud_r:
+			hud_r.clear_rejoining()
 	_hide_loading_overlay()
+	_lock_ready = false
 	var room = Fusion.get_room()
 	if room == null:
 		_log("ERROR: room_joined fired but Fusion.get_room() is null")
@@ -287,6 +341,9 @@ func _on_room_joined() -> void:
 		hud.set_mode_text(_selected_mode, _player_count())
 
 func _on_room_left() -> void:
+	if _rejoining or Network.is_rejoining():
+		_log("room_left during rejoin (ignored, retry continues)")
+		return
 	if _leave_pending:
 		_log("room_left ignored (leave already in flight)")
 		return
@@ -321,6 +378,9 @@ func _on_room_left() -> void:
 ## A join/create never completed (bad code, network hiccup, timeout): get
 ## back into a room and tell the player, so they are never stuck outside one.
 func _on_room_op_failed(code: String) -> void:
+	if _rejoining or Network.is_rejoining():
+		_log("room op failed during rejoin (retrying): '%s'" % code)
+		return
 	_leave_pending = false
 	_log("room op failed for '%s' - creating fresh hidden room" % code)
 	_hide_loading_overlay()
@@ -344,6 +404,8 @@ func _on_player_joined(player_id: int) -> void:
 			Fusion.rpc_to_player(player_id, kick_player, player_id,
 				"Room is full - max %d players" % max_players)
 			return
+		# No longer lock ready until full — allow starting even if lobby not full (e.g. 1/2 for 1v1).
+		# In-game FSM will show "WAITING FOR PLAYERS" until min is met.
 	if player_id != Fusion.get_local_player_id():
 		Toasts.show_message("%s joined" % _player_name(player_id))
 	# The newcomer missed the earlier name broadcasts: re-send everyone's
@@ -505,13 +567,23 @@ func submit_ready(player_id: int, ready: bool) -> void:
 	_log("submit_ready RPC: player %d -> %s" % [player_id, ready])
 	_refresh_ready_state()
 
+@rpc("any_peer", "call_local")
+func submit_ready_lock(locked: bool) -> void:
+	_lock_ready = locked
+	_log("submit_ready_lock: %s" % locked)
+	if locked:
+		_ready_states.clear()
+		_countdown_active = false
+	_refresh_ready_state()
+
 func _reset_ready_state() -> void:
 	_ready_states.clear()
 	_countdown_active = false
+	_lock_ready = false
 	var hud := get_tree().get_first_node_in_group("lobby_hud")
 	if hud:
 		hud.update_ready_ui(false, 0, _player_count(), GameModes.max_players(_selected_mode),
-			GameModes.min_players(_selected_mode), -1)
+			GameModes.min_players(_selected_mode), -1, false)
 
 func _player_count() -> int:
 	return Network.room_player_ids().size() if Fusion.is_in_room() else 0
@@ -537,15 +609,12 @@ func _refresh_ready_state() -> void:
 		hud.update_ready_ui(
 			bool(_ready_states.get(Fusion.get_local_player_id(), false)),
 			ready_count, total, GameModes.max_players(_selected_mode),
-			GameModes.min_players(_selected_mode), _countdown_left)
+			GameModes.min_players(_selected_mode), _countdown_left, false)
 	_refresh_podiums()
 	if not Fusion.is_master_client():
 		return
-	# The countdown only starts when everyone is ready, the room holds at
-	# least the mode's minimum player count (e.g. 1v1 needs 2 players), and
-	# never while the room is over the mode's cap.
-	if _all_ready() and total >= GameModes.min_players(_selected_mode) \
-			and total <= GameModes.max_players(_selected_mode):
+	# Allow starting even if below min_players (e.g. 1/2 for 1v1) — in-game FSM will show WAITING FOR PLAYERS.
+	if _all_ready() and total <= GameModes.max_players(_selected_mode) and total > 0:
 		_start_countdown()
 	elif _countdown_active:
 		_cancel_countdown()
@@ -597,19 +666,37 @@ func submit_countdown(seconds_left: int) -> void:
 		hud.update_ready_ui(
 			bool(_ready_states.get(Fusion.get_local_player_id(), false)),
 			_ready_count(), _player_count(), GameModes.max_players(_selected_mode),
-			GameModes.min_players(_selected_mode), seconds_left)
+			GameModes.min_players(_selected_mode), seconds_left, _lock_ready)
+
+func _try_lock_room() -> void:
+	if not Fusion.is_in_room() or not Fusion.is_master_client():
+		return
+	var room := Fusion.get_room()
+	if room:
+		room.set_open(false)
+		_log("room locked (in-game)")
+
+func _try_reopen_room() -> void:
+	if not Fusion.is_in_room() or not Fusion.is_master_client():
+		return
+	var room := Fusion.get_room()
+	if room:
+		room.set_open(true)
+		_log("room reopened (back in lobby)")
 
 ## Everyone changes scene together when the countdown ends.
 @rpc("any_peer", "call_local")
 func start_match(mode_id: String) -> void:
 	_log("start_match: loading '%s'" % mode_id)
+	if Fusion.is_master_client():
+		_try_lock_room()
 	Settings.pending_mode = mode_id
 	Settings.last_mode = mode_id
 	Settings.save_settings()
 	if mode_id == "aim":
-		get_tree().change_scene_to_file("res://GameScenes/AimTraining/aim_training.tscn")
+		LoadingScreen.change_scene_with_loading("res://GameScenes/AimTraining/aim_training.tscn", "LOADING AIM TRAINING...")
 		return
-	get_tree().change_scene_to_file("res://Scenes/lobby.tscn")
+	LoadingScreen.change_scene_with_loading("res://Scenes/lobby.tscn", "LOADING MAP...", true)
 
 # --- Kick (master only) ---
 

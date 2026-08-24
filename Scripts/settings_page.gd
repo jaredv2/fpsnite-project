@@ -43,7 +43,7 @@ var _awaiting_action := ""
 var _keybind_buttons: Dictionary = {}
 
 func _ready() -> void:
-	get_tree().paused = false
+	# Overlay mode: caller manages pause (SettingsOverlay). Do not unpause here.
 	_fill_options()
 	_build_keybind_rows()
 	_load_current_values()
@@ -110,18 +110,31 @@ func _on_keybind_pressed(action: String) -> void:
 	status_label.visible = true
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _awaiting_action.is_empty():
+	if not _awaiting_action.is_empty():
+		if event is InputEventKey and event.pressed and not event.echo:
+			var action := _awaiting_action
+			_awaiting_action = ""
+			var keycode: Key = event.physical_keycode
+			if keycode == KEY_ESCAPE:
+				status_label.text = "Keybind cancelled."
+				get_viewport().set_input_as_handled()
+				return
+			Settings.set_keybind(action, keycode)
+			_keybind_buttons[action].text = _action_key_name(action)
+			status_label.visible = false
+			get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
-		var action := _awaiting_action
-		_awaiting_action = ""
-		var keycode: Key = event.physical_keycode
-		if keycode == KEY_ESCAPE:
-			status_label.text = "Keybind cancelled."
+	# Overlay mode: Esc closes the settings overlay (consume so pause drawer doesn't toggle)
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+		# Also handle the ui_cancel action
+		if has_meta("overlay_reopen_drawer") or get_parent() != null and get_parent().name == "SettingsOverlay":
+			SettingsOverlay.close()
+			get_viewport().set_input_as_handled()
 			return
-		Settings.set_keybind(action, keycode)
-		_keybind_buttons[action].text = _action_key_name(action)
-		status_label.visible = false
+	if event.is_action_pressed("ui_cancel"):
+		if has_meta("overlay_reopen_drawer") or get_parent() != null and get_parent().name == "SettingsOverlay":
+			SettingsOverlay.close()
+			get_viewport().set_input_as_handled()
 
 func _on_reset_keybinds_pressed() -> void:
 	Settings.reset_keybinds()
@@ -167,16 +180,13 @@ func _on_reset_controls_pressed() -> void:
 	Settings.save_settings()
 	_load_current_values()
 
-## Back returns where the settings were opened from: the exact scene (e.g.
-## aim training, arena) when opened via the pause drawer - which reopens the
-## drawer on return - or the main menu when opened from there.
+## Back closes the overlay (caller restores pause/drawer). Fallback to
+## mainui only if not in overlay mode (e.g. direct scene load in editor).
 func _on_back_pressed() -> void:
-	if not Settings.return_to_scene.is_empty():
-		var scene_path := Settings.return_to_scene
-		Settings.return_to_scene = ""
-		get_tree().change_scene_to_file(scene_path)
-	elif Settings.return_to_lobby:
-		Settings.return_to_lobby = false
-		get_tree().change_scene_to_file("res://Scenes/lobby.tscn")
-	else:
-		get_tree().change_scene_to_file("res://Scenes/mainui.tscn")
+	if has_meta("overlay_reopen_drawer") or get_parent() != null and get_parent().name == "SettingsOverlay":
+		SettingsOverlay.close()
+		return
+	# Legacy fallback (should not happen in normal overlay flow)
+	if Settings.rejoin_code != "":
+		Settings.rejoin_code = ""
+	get_tree().change_scene_to_file("res://Scenes/mainui.tscn")

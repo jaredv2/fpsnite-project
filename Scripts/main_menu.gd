@@ -109,7 +109,7 @@ func _on_connection_failed(reason: String) -> void:
 	_creating = false
 
 func _on_settings_pressed() -> void:
-	get_tree().change_scene_to_file("res://Scenes/settings_page.tscn")
+	SettingsOverlay.open(false)
 
 func _valid_name() -> bool:
 	var name_text := player_name_edit.text.strip_edges()

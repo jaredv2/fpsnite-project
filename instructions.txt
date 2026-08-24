@@ -1,0 +1,15 @@
+instructions to run the backend
+
+firstly, double click on the .bat file
+
+wait for it to show:
+
+INFO:     Started server process [6884]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+
+and then go to discord to register with the bot (/register) and get the login token
+
+and then use the token to login
+
+PS: dont close the terminal until you done, its the backend running.

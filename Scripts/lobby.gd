@@ -37,6 +37,11 @@ func _ready() -> void:
 	Backend.update_presence(true, false, true)
 	print("[NET] arena loaded at mode '%s' (max %d players)" % [
 		Settings.pending_mode, GameModes.max_players(Settings.pending_mode)])
+	# Hide white-box room immediately for custom maps — loading screen covers the gap
+	if GameModes.uses_custom_map(Settings.pending_mode):
+		var room_node := get_node_or_null("Room")
+		if room_node:
+			room_node.visible = false
 	Fusion.register_broadcast_receiver(self)
 	spawner.add_spawnable_scene(PlayerScene)
 	spawner.spawned.connect(_on_spawner_spawned)
@@ -44,7 +49,7 @@ func _ready() -> void:
 	Fusion.player_joined.connect(_on_player_joined)
 	Fusion.player_left.connect(_on_player_left)
 	Fusion.room_joined.connect(_on_room_joined)
-	_install_map()
+	await _install_map()
 	# Scene-ready handshake: every client acks once its match scene is loaded
 	# and its receivers are registered. The master spawns (and thus broadcasts
 	# names/skins/weapons) only after ALL peers acked - otherwise a broadcast
@@ -56,15 +61,22 @@ func _ready() -> void:
 		_scene_ready[Fusion.get_local_player_id()] = true
 	call_deferred("_send_scene_ready")
 	_arm_spawn_fallback()
+	# Safety: if spawn never fires (e.g. Fusion down), hide loading after 8s
+	get_tree().create_timer(8.0).timeout.connect(func() -> void:
+		if LoadingScreen.is_showing():
+			LoadingScreen.hide_loading()
+	, CONNECT_ONE_SHOT)
 
 ## Instances the mode's map scene under GameArena (weapon_system.gd reads
 ## ../GameArena for spawn points). Custom maps replace the box room and the
 ## lobby's own lighting so the map's environment and sky take over.
 func _install_map() -> void:
 	var path := GameModes.map_scene(Settings.pending_mode)
-	var scene := load(path) as PackedScene
+	# Keep loading screen from main_lobby -> lobby transition visible until spawn, so no white-box flash
+	var scene: PackedScene = await LoadingScreen.load_packed_with_loading(path, "LOADING MAP...", true)
 	if scene == null:
 		print("[NET] ERROR: cannot load map '%s'" % path)
+		LoadingScreen.hide_loading()
 		return
 	$GameArena.add_child(scene.instantiate())
 	var map_node := $GameArena.get_child($GameArena.get_child_count() - 1)
@@ -242,6 +254,12 @@ func _spawn_player(player_id: int) -> void:
 	# broadcast: spawning only happens after every peer acked scene-ready.
 	if player_id == Fusion.get_local_player_id():
 		Fusion.rpc(submit_name, player_id, Network.player_name)
+		# Hide the TSCN loading screen that was kept from lobby->game until spawn
+		# (covers the white-box flash; _on_spawner_spawned early-returns for pid<=0)
+		if LoadingScreen.is_showing():
+			await get_tree().process_frame
+			await get_tree().process_frame
+			LoadingScreen.hide_loading()
 	player.refresh_identity()
 	for pid in _skin_registry:
 		Fusion.rpc(submit_skin, pid, _skin_registry[pid])
@@ -449,6 +467,11 @@ func _on_spawner_spawned(node: Node) -> void:
 	# master's own node is covered by _spawn_player instead.
 	if pid == Fusion.get_local_player_id():
 		Fusion.rpc(submit_name, pid, Network.player_name)
+		# Loading screen (TSCN) was kept from lobby->game transition — hide once local player is live
+		# Delay one physics frame so the deferred teleport has applied
+		await get_tree().process_frame
+		await get_tree().process_frame
+		LoadingScreen.hide_loading()
 	# Every master-spawned node already got its mode weapon pool in
 	# _configure_player; here only remote replicas need it (they have no
 	# _configure_player pass). This avoids double-equipping on the master.

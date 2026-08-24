@@ -56,19 +56,10 @@ const CONTROLS_DEFAULTS := {
 	"sens_y_pct": 100.0,
 }
 
-## Transient navigation flags for the settings-page round trip (not saved):
-## set by the pause drawer so the settings back button returns to the game
-## (and reopens the drawer) instead of the main menu.
-var return_to_lobby := false
-var open_drawer_on_return := false
-## Exact scene path the settings back button should return to (set by the
-## pause drawer to the current scene, e.g. aim training). Takes priority over
-## return_to_lobby.
-var return_to_scene := ""
-## Transient snapshot of the main menu's party intent, taken when the menu
-## unloads (settings round trip): reapplied on reload so the party UI look
-## (Leave + code) survives the trip instead of falling back to Create/Join.
-var return_menu_party := false
+## Transient: which room to rejoin when returning from a match via pause Leave
+## (non-master). Set by pause_menu before leaving; consumed by main_lobby._ready.
+## Empty means no rejoin intent (normal fresh lobby).
+var rejoin_code := ""
 
 ## Transient game-state passthrough (not saved): the mode the arena match is
 ## running at, set by the menu right before the scene switch.

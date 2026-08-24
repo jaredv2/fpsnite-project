@@ -2,6 +2,17 @@
 
 [ext_resource type="Script" uid="uid://uhpacbwvpni6" path="res://GameScenes/FreeBuild/free_build.gd" id="1_map"]
 
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_wcwvy"]
+sky_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
+ground_horizon_color = Color(0.66224277, 0.6717428, 0.6867428, 1)
+
+[sub_resource type="Sky" id="Sky_oskp2"]
+sky_material = SubResource("ProceduralSkyMaterial_wcwvy")
+
+[sub_resource type="Environment" id="Environment_38nl2"]
+background_mode = 2
+sky = SubResource("Sky_oskp2")
+
 [sub_resource type="BoxMesh" id="BoxMesh_floor"]
 size = Vector3(120, 1, 120)
 
@@ -23,11 +34,22 @@ size = Vector3(121, 12, 1)
 [sub_resource type="BoxMesh" id="BoxMesh_walleast"]
 size = Vector3(1, 12, 121)
 
+[sub_resource type="SphereMesh" id="SphereMesh_en1b1"]
+radius = 10.0
+height = 10.0
+
 [sub_resource type="BoxShape3D" id="BoxShape3D_walleast"]
 size = Vector3(1, 12, 121)
 
 [node name="FreeBuild" type="Node3D" unique_id=1853122355]
 script = ExtResource("1_map")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=2015113944]
+environment = SubResource("Environment_38nl2")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1001177080]
+transform = Transform3D(-0.8660254, -0.43301278, 0.25, 0, 0.49999997, 0.86602545, -0.50000006, 0.75, -0.43301266, 0, 0, 0)
+shadow_enabled = true
 
 [node name="Geometry" type="StaticBody3D" parent="." unique_id=760694465]
 
@@ -61,6 +83,11 @@ shape = SubResource("BoxShape3D_wallnorth")
 [node name="WallWest" type="MeshInstance3D" parent="Geometry" unique_id=1575362960]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -60.5, 6, 0)
 mesh = SubResource("BoxMesh_walleast")
+surface_material_override/0 = SubResource("StandardMaterial3D_wall")
+
+[node name="WallWest2" type="MeshInstance3D" parent="Geometry" unique_id=431932522]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -68.23888, 22.365524, -4.650589)
+mesh = SubResource("SphereMesh_en1b1")
 surface_material_override/0 = SubResource("StandardMaterial3D_wall")
 
 [node name="WallWestCollision" type="CollisionShape3D" parent="Geometry" unique_id=24438442]

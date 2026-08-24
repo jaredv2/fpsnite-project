@@ -13,6 +13,7 @@ var _open := false
 var _tween: Tween
 
 func _ready() -> void:
+	add_to_group("pause_drawer")
 	visible = false
 	room_code_label.text = "ROOM CODE: %s" % Network.room_code()
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -20,9 +21,6 @@ func _ready() -> void:
 	dim.gui_input.connect(_on_dim_gui_input)
 	drawer.position.x = _viewport_width() + 10.0
 	_refresh_room_code_visibility()
-	if Settings.open_drawer_on_return:
-		Settings.open_drawer_on_return = false
-		call_deferred("set_open", true)
 
 ## No reason to show the room code when playing solo: hide the code and the
 ## copy button while this client is the only one in the room. Works without
@@ -78,23 +76,24 @@ func _on_copy_code_pressed() -> void:
 	if is_inside_tree():
 		button.text = "COPY ROOM CODE"
 
-## Opens the settings page; the back button there returns to the current
-## scene (drawer reopens). Must unpause before switching scenes or the new
-## scene loads frozen.
+## Opens settings as an overlay (never unloads the match).
 func _on_settings_pressed() -> void:
-	var current := get_tree().current_scene
-	Settings.return_to_scene = current.scene_file_path if current else ""
-	Settings.return_to_lobby = true
-	Settings.open_drawer_on_return = true
-	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	get_tree().change_scene_to_file("res://Scenes/settings_page.tscn")
+	set_open(false)
+	SettingsOverlay.open(true)
 
 func _on_leave_pressed() -> void:
 	get_tree().paused = false
-	Network.leave()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	get_tree().change_scene_to_file("res://Scenes/mainui.tscn")
+	if Fusion.is_master_client():
+		# Host keeps the party: return to lobby without leaving the room
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		get_tree().change_scene_to_file("res://Scenes/mainui.tscn")
+	else:
+		var code := Network.room_code()
+		if not code.is_empty():
+			Settings.rejoin_code = code
+		Network.leave()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		get_tree().change_scene_to_file("res://Scenes/mainui.tscn")
 
 func _on_quit_pressed() -> void:
 	get_tree().quit()

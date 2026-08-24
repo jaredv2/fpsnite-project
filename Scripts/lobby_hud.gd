@@ -36,6 +36,8 @@ var _party_intent := false
 ## True while the match countdown is running: party buttons are hidden so
 ## nobody can create/join/leave mid-start.
 var _starting := false
+var _rejoining := false
+var _rejoin_code := ""
 
 func _log(msg: String) -> void:
 	print("[HUD] lobby_hud: " + msg)
@@ -101,16 +103,16 @@ func _on_mode_selected(mode_id: String) -> void:
 
 # --- Mode label + ready toggle ---
 
-## Solo-mode cards (aim training, free build) lock while the room holds more
-## than one player - the second player could never join such a match.
+## Lock a mode only when the lobby has more players than the mode allows.
+## Example: 2 players in lobby, FFA max 8 -> not locked. 2 players, 1v1 max 2 -> not locked. 3 players, 1v1 max 2 -> locked.
 func _refresh_mode_locks() -> void:
 	var lobby := get_tree().get_first_node_in_group("lobby")
 	var count := 0
 	if lobby and lobby.has_method("_player_count"):
 		count = lobby._player_count()
 	for card in mode_grid.get_children():
-		if GameModes.is_solo(card.mode_id):
-			card.set_locked(count > 1)
+		var max_p := GameModes.max_players(card.mode_id)
+		card.set_locked(count > max_p)
 
 ## Mode label shows name + current/max players (updated on mode/join/leave).
 ## Clicking it opens the mode popup.
@@ -125,18 +127,31 @@ func set_mode_text(mode_id: String, player_count: int) -> void:
 ## Over the mode cap (player_count > max_players) the button is disabled for
 ## everyone and a TOO MANY PLAYERS notice is shown - the countdown never runs.
 func update_ready_ui(local_ready: bool, ready_count: int, player_count: int,
-		max_players: int, min_players: int, countdown: int) -> void:
+		max_players: int, min_players: int, countdown: int, lock_ready: bool = false) -> void:
 	if not is_inside_tree():
 		return
 	_starting = countdown > 0
 	if _starting:
 		set_party_buttons(false, 0)
+	if _rejoining:
+		play_button.disabled = true
+		play_button.text = "WAITING FOR HOST..."
+		ready_label.text = "CONNECTING TO %s..." % _rejoin_code
+		ready_label.visible = true
+		return
 	if player_count > max_players:
 		play_button.disabled = true
 		play_button.text = "ROOM FULL"
 		ready_label.text = "TOO MANY PLAYERS - MAX %d" % max_players
 		ready_label.visible = true
 		_log("ready ui: over cap %d/%d countdown=%d" % [player_count, max_players, countdown])
+		return
+	if lock_ready and player_count < max_players:
+		play_button.disabled = true
+		play_button.text = "WAITING FOR %d/%d" % [player_count, max_players]
+		ready_label.text = "LOBBY LOCKED - NEED %d/%d TO START" % [player_count, max_players]
+		ready_label.visible = true
+		_log("ready ui: locked %d/%d countdown=%d" % [player_count, max_players, countdown])
 		return
 	if countdown > 0:
 		play_button.disabled = true
@@ -155,8 +170,8 @@ func update_ready_ui(local_ready: bool, ready_count: int, player_count: int,
 		play_button.text = "READY UP"
 		ready_label.text = "PLAYERS %d/%d (MIN %d)" % [player_count, max_players, min_players]
 	ready_label.visible = player_count > 0
-	_log("ready ui: local=%s ready=%d/%d players=%d/%d countdown=%d" % [
-		local_ready, ready_count, player_count, player_count, max_players, countdown])
+	_log("ready ui: local=%s ready=%d/%d players=%d/%d countdown=%d lock=%s" % [
+		local_ready, ready_count, player_count, player_count, max_players, countdown, lock_ready])
 
 func _on_play_pressed() -> void:
 	_log("play/ready pressed (mode='%s')" % selected_mode_id)
@@ -190,10 +205,22 @@ func set_party_intent(value: bool) -> void:
 func is_party_intent() -> bool:
 	return _party_intent
 
-## The settings round trip reloads this scene, wiping _party_intent: snapshot
-## it so main_lobby can restore the exact party look on return.
-func _exit_tree() -> void:
-	Settings.return_menu_party = _party_intent
+func set_rejoining(code: String) -> void:
+	_rejoining = true
+	_rejoin_code = code
+	_code_box_mode = "message"
+	code_edit.text = "WAITING FOR HOST: %s" % code
+	code_edit.editable = false
+	code_action_button.visible = false
+	code_box.visible = true
+	_log("rejoining shown: '%s'" % code)
+
+func clear_rejoining() -> void:
+	_rejoining = false
+	_rejoin_code = ""
+	if _code_box_mode == "message" and code_edit.text.begins_with("WAITING FOR HOST"):
+		code_box.visible = false
+	_log("rejoining cleared")
 
 func hide_code_box() -> void:
 	code_box.visible = false

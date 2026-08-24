@@ -23,6 +23,8 @@ Skins="*uid://c8yyygjq05owq"
 Backend="*res://Scripts/backend.gd"
 Crosshair="*res://Scripts/crosshair.gd"
 Toasts="*res://Scripts/toasts.gd"
+SettingsOverlay="*res://Scripts/settings_overlay.gd"
+LoadingScreen="*res://Scripts/loading_screen.gd"
 
 [display]
 

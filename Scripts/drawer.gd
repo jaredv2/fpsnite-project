@@ -87,7 +87,7 @@ func _on_profile_pressed() -> void:
 
 func _on_settings_pressed() -> void:
 	set_open(false)
-	get_tree().change_scene_to_file("res://Scenes/settings_page.tscn")
+	SettingsOverlay.open(false)
 
 func _on_logout_pressed() -> void:
 	set_open(false)

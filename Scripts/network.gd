@@ -32,6 +32,13 @@ var _pending_create := ""
 var _pending_create_options: FusionRoomOptions
 var _room_op_running := false
 
+## Rejoin retry: when a non-master leaves a locked match via the pause menu,
+## main_lobby enters a "connecting" state and retries join_room forever until
+## the host reopens (or the player cancels).
+var _rejoin_code := ""
+var _rejoin_running := false
+const REJOIN_RETRY_SEC := 1.5
+
 ## True when the client chose to leave (pause drawer), so an unexpected
 ## disconnect redirects to the main menu instead of a silent freeze.
 var intentional_leave := false
@@ -163,6 +170,46 @@ func _run_room_op() -> void:
 		_pending_create = ""
 		_log("room op failed for '%s' - never entered a room" % failed)
 		room_op_failed.emit(failed)
+
+func start_rejoin(code: String) -> void:
+	code = code.strip_edges().to_upper()
+	if code.is_empty() or code.length() != 5:
+		_log("start_rejoin rejected: invalid code '%s'" % code)
+		return
+	_rejoin_code = code
+	if _rejoin_running:
+		return
+	_rejoin_running = true
+	_log("rejoin retry started for '%s'" % _rejoin_code)
+	_run_rejoin_loop()
+
+func stop_rejoin() -> void:
+	if _rejoin_code.is_empty() and not _rejoin_running:
+		return
+	_log("rejoin retry stopped (was '%s')" % _rejoin_code)
+	_rejoin_code = ""
+	# _rejoin_running will exit on next await
+
+func is_rejoining() -> bool:
+	return not _rejoin_code.is_empty()
+
+func _run_rejoin_loop() -> void:
+	while not _rejoin_code.is_empty():
+		if Fusion.is_in_room():
+			_log("rejoin loop: already in room '%s', stopping" % room_code())
+			_rejoin_code = ""
+			break
+		if not Fusion.is_connected_to_photon():
+			_log("rejoin loop: not connected, connecting to Photon...")
+			connect_to_photon()
+			await get_tree().create_timer(REJOIN_RETRY_SEC).timeout
+			continue
+		if Fusion.get_connection_status() == CONN_CONNECTED_TO_PHOTON and not Fusion.is_in_room():
+			_log("rejoin loop: trying join '%s'" % _rejoin_code)
+			Fusion.join_room(_rejoin_code)
+		await get_tree().create_timer(REJOIN_RETRY_SEC).timeout
+	_rejoin_running = false
+	_log("rejoin loop ended")
 
 func leave() -> void:
 	if Fusion.is_in_room():
