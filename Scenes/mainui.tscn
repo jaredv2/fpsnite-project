@@ -5,6 +5,7 @@
 [ext_resource type="PackedScene" uid="uid://btbpr7roxyd8q" path="res://Scenes/drawer.tscn" id="4_drawer"]
 [ext_resource type="PackedScene" uid="uid://ebbd8kgmlly4" path="res://Scenes/LobbyUI.tscn" id="4_hmkf7"]
 [ext_resource type="PackedScene" uid="uid://bb6c41qt758cg" path="res://Scenes/LoadingOverlay.tscn" id="5_loading"]
+[ext_resource type="AudioStream" uid="uid://6p077s5d7c8v" path="res://Assets/Sounds/pink_sound-illusion-drill-hip-hop-background-music-for-video-34-second-580219.mp3" id="6_6c4uu"]
 
 [sub_resource type="CompressedTexture2D" id="CompressedTexture2D_4vhit"]
 
@@ -152,3 +153,9 @@ visible = false
 
 [node name="LoadingOverlay" parent="." unique_id=508334874 instance=ExtResource("5_loading")]
 visible = false
+
+[node name="BackGroundMusic" type="AudioStreamPlayer" parent="." unique_id=2019300435]
+stream = ExtResource("6_6c4uu")
+volume_db = -10.0
+autoplay = true
+parameters/looping = true
